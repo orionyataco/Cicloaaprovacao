@@ -27,7 +27,10 @@ import {
   Eye, 
   MessageCircle,
   CloudCheck,
-  HardDrive
+  HardDrive,
+  Youtube,
+  Play,
+  Film
 } from 'lucide-react';
 import { db, auth, isFirebaseConfigured } from '../lib/firebase';
 import { 
@@ -43,6 +46,7 @@ import {
 } from 'firebase/firestore';
 import { useStore } from '../store';
 import { cn } from '../lib/utils';
+import { VideoPreview, isVideoUrl, extractVideoUrls } from './VideoPreview';
 
 export type PostType = 'text' | 'question' | 'tip' | 'link';
 
@@ -169,6 +173,30 @@ Lembre-se sempre do clássico: **LIMPE**!
       }
     ],
     createdAt: new Date(Date.now() - 3600000 * 24).toISOString()
+  },
+  {
+    id: 'demo-4',
+    type: 'link',
+    authorId: 'prof-claudia',
+    authorName: 'Profa. Cláudia Mendes',
+    authorAvatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+    authorTargetExam: 'Magistratura Estadual',
+    title: 'Aula Magna: Como Estudar Informativos e Jurisprudência do STF e STJ',
+    content: 'Para quem está montando o ciclo de reta final, essa aula traz o método prático para memorizar súmulas vinculantes e informativos sem perder horas resumindo. Recomendo assistir com o bloco de notas aberto!',
+    linkUrl: 'https://www.youtube.com/watch?v=kJQP7kiw5Fk',
+    linkTitle: 'Método de Estudo de Jurisprudência para Concursos Públicos',
+    likes: ['user-101', 'user-102', 'user-103', 'user-105'],
+    comments: [
+      {
+        id: 'c-yt-1',
+        authorId: 'carlos-estudos',
+        authorName: 'Carlos Eduardo',
+        authorAvatar: null,
+        content: 'Aula excelente! O preview direto no feed facilitou demais para assistir no intervalo dos ciclos.',
+        createdAt: new Date(Date.now() - 3600000 * 2).toISOString()
+      }
+    ],
+    createdAt: new Date(Date.now() - 3600000 * 2).toISOString()
   }
 ];
 
@@ -209,7 +237,7 @@ export function Feed() {
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [filterType, setFilterType] = useState<PostType | 'all' | 'mine' | 'image'>('all');
+  const [filterType, setFilterType] = useState<PostType | 'all' | 'mine' | 'image' | 'video'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'compose' | 'list'>('list');
 
@@ -829,6 +857,34 @@ export function Feed() {
           </a>
         );
       }
+
+      // Detecção de URLs soltas no texto puro (autolink)
+      const urlRegex = /(https?:\/\/[^\s<]+[^<.,:;"')\]\s])/g;
+      const subParts = part.split(urlRegex);
+      if (subParts.length > 1) {
+        return (
+          <React.Fragment key={index}>
+            {subParts.map((sub, sIdx) => {
+              if (sub.match(/^https?:\/\//)) {
+                return (
+                  <a
+                    key={`${index}-${sIdx}`}
+                    href={sub}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-400 hover:text-blue-300 underline break-all inline-flex items-center gap-0.5 font-medium"
+                  >
+                    {sub}
+                    <ExternalLink className="w-3 h-3 inline shrink-0" />
+                  </a>
+                );
+              }
+              return sub;
+            })}
+          </React.Fragment>
+        );
+      }
+
       return part;
     });
   };
@@ -861,6 +917,10 @@ export function Feed() {
       if (post.authorId !== currentUid) return false;
     } else if (filterType === 'image') {
       if (!post.imageUrl) return false;
+    } else if (filterType === 'video') {
+      const hasLinkVideo = Boolean(post.linkUrl && isVideoUrl(post.linkUrl));
+      const hasContentVideo = extractVideoUrls(post.content).length > 0;
+      if (!hasLinkVideo && !hasContentVideo) return false;
     } else if (filterType !== 'all') {
       if (post.type !== filterType) return false;
     }
@@ -1159,29 +1219,47 @@ export function Feed() {
             </div>
           )}
 
-          {/* Campos específicos para LINK */}
+          {/* Campos específicos para LINK / VÍDEO */}
           {(postType === 'link' || linkUrl) && (
             <div className="bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-4 space-y-3">
-              <div className="flex items-center gap-2 text-blue-400 font-bold text-sm">
-                <LinkIcon className="w-4 h-4" />
-                Anexar Link Externo
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-blue-400 font-bold text-sm">
+                  <Youtube className="w-4 h-4 text-red-500 fill-red-500" />
+                  Anexar Vídeo (YouTube/Vimeo) ou Link Externo
+                </div>
+                {linkUrl && isVideoUrl(linkUrl) && (
+                  <span className="text-[11px] font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3 text-red-400" /> Vídeo Reconhecido
+                  </span>
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="text"
-                  placeholder="https://exemplo.com/material-ou-edital"
+                  placeholder="https://youtube.com/watch?v=... ou link externo"
                   value={linkUrl}
                   onChange={(e) => setLinkUrl(e.target.value)}
                   className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
                 />
                 <input
                   type="text"
-                  placeholder="Título do Link (ex: Edital Verticalizado em PDF)"
+                  placeholder="Título do Vídeo/Link (ex: Aula FGV - Controle de Constitucionalidade)"
                   value={linkTitle}
                   onChange={(e) => setLinkTitle(e.target.value)}
                   className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
+
+              {/* Pré-visualização instantânea do vídeo no formulário */}
+              {linkUrl && isVideoUrl(linkUrl) && (
+                <div className="pt-2 border-t border-zinc-800/80">
+                  <div className="text-xs font-semibold text-emerald-400 mb-2 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Prévia do vídeo que aparecerá no Feed:
+                  </div>
+                  <VideoPreview url={linkUrl} title={linkTitle} />
+                </div>
+              )}
             </div>
           )}
 
@@ -1299,11 +1377,28 @@ export function Feed() {
                 className="w-full bg-zinc-950 border border-zinc-800 rounded-b-xl p-4 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition-all resize-y"
               />
             ) : (
-              <div className="min-h-[120px] bg-zinc-950 border border-zinc-800 rounded-xl p-4">
+              <div className="min-h-[120px] bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-3">
                 {content.trim() ? (
-                  renderFormattedText(content)
+                  <>
+                    {renderFormattedText(content)}
+                    {/* Vídeos detectados no corpo do texto */}
+                    {extractVideoUrls(content)
+                      .filter(vUrl => !linkUrl || vUrl.trim().toLowerCase() !== linkUrl.trim().toLowerCase())
+                      .map((vUrl, vIdx) => (
+                        <div key={`preview-cvideo-${vIdx}`} className="pt-2">
+                          <VideoPreview url={vUrl} />
+                        </div>
+                      ))}
+                  </>
                 ) : (
                   <p className="text-zinc-600 text-sm italic">Nenhum texto para pré-visualizar ainda.</p>
+                )}
+
+                {/* Vídeo anexado via campo de link */}
+                {linkUrl && isVideoUrl(linkUrl) && (
+                  <div className="pt-2 border-t border-zinc-800/80">
+                    <VideoPreview url={linkUrl} title={linkTitle} />
+                  </div>
                 )}
               </div>
             )}
@@ -1425,12 +1520,18 @@ export function Feed() {
                 className={cn(
                   "flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
                   linkUrl 
-                    ? "bg-blue-500/10 border-blue-500 text-blue-300"
+                    ? isVideoUrl(linkUrl)
+                      ? "bg-red-500/10 border-red-500 text-red-300"
+                      : "bg-blue-500/10 border-blue-500 text-blue-300"
                     : "bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700"
                 )}
               >
-                <LinkIcon className="w-4 h-4 text-blue-400" />
-                {linkUrl ? "Link Adicionado ✓" : "Adicionar Link"}
+                {linkUrl && isVideoUrl(linkUrl) ? (
+                  <Youtube className="w-4 h-4 text-red-500 fill-red-500" />
+                ) : (
+                  <LinkIcon className="w-4 h-4 text-blue-400" />
+                )}
+                {linkUrl ? (isVideoUrl(linkUrl) ? "Vídeo Anexado ✓" : "Link Adicionado ✓") : "Adicionar Link / Vídeo"}
               </button>
             </div>
 
@@ -1486,6 +1587,7 @@ export function Feed() {
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
           {[
             { id: 'all', label: 'Todos os Posts' },
+            { id: 'video', label: '🎬 Vídeos & Aulas' },
             { id: 'question', label: '❓ Questões' },
             { id: 'tip', label: '💡 Dicas & Resumos' },
             { id: 'link', label: '🔗 Links & Materiais' },
@@ -1625,6 +1727,21 @@ export function Feed() {
                   {renderFormattedText(post.content)}
                 </div>
 
+                {/* Vídeos detectados no corpo do texto da publicação */}
+                {(() => {
+                  const contentVideos = extractVideoUrls(post.content).filter(
+                    u => !post.linkUrl || u.trim().toLowerCase() !== post.linkUrl.trim().toLowerCase()
+                  );
+                  if (contentVideos.length === 0) return null;
+                  return (
+                    <div className="mt-2 space-y-2">
+                      {contentVideos.map((videoUrl, vIdx) => (
+                        <VideoPreview key={`${post.id}-cvideo-${vIdx}`} url={videoUrl} />
+                      ))}
+                    </div>
+                  );
+                })()}
+
                 {/* Exibição da Imagem (se houver) */}
                 {post.imageUrl && (
                   <div className="mt-3 relative group">
@@ -1640,33 +1757,39 @@ export function Feed() {
                   </div>
                 )}
 
-                {/* Exibição do Link (se houver) */}
+                {/* Exibição do Link / Vídeo (se houver) */}
                 {post.linkUrl && (
-                  <a
-                    href={post.linkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block bg-zinc-950/80 hover:bg-zinc-950 border border-zinc-800 hover:border-blue-500/50 rounded-2xl p-4 transition-all group mt-2"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
-                          <ExternalLink className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs sm:text-sm font-bold text-zinc-200 truncate group-hover:text-blue-400 transition-colors">
-                            {post.linkTitle || post.linkUrl}
-                          </div>
-                          <div className="text-[11px] text-zinc-500 truncate">
-                            {post.linkUrl}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="text-xs font-semibold text-blue-400 shrink-0 hidden sm:inline">
-                        Acessar Link →
-                      </span>
+                  isVideoUrl(post.linkUrl) ? (
+                    <div className="mt-2">
+                      <VideoPreview url={post.linkUrl} title={post.linkTitle} />
                     </div>
-                  </a>
+                  ) : (
+                    <a
+                      href={post.linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block bg-zinc-950/80 hover:bg-zinc-950 border border-zinc-800 hover:border-blue-500/50 rounded-2xl p-4 transition-all group mt-2"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
+                            <ExternalLink className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-bold text-zinc-200 truncate group-hover:text-blue-400 transition-colors">
+                              {post.linkTitle || post.linkUrl}
+                            </div>
+                            <div className="text-[11px] text-zinc-500 truncate">
+                              {post.linkUrl}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-xs font-semibold text-blue-400 shrink-0 hidden sm:inline">
+                          Acessar Link →
+                        </span>
+                      </div>
+                    </a>
+                  )
                 )}
 
                 {/* Seção Interativa da Questão (com gabarito e porcentagens) */}
@@ -1855,15 +1978,25 @@ export function Feed() {
                       {(!post.comments || post.comments.length === 0) ? (
                         <p className="text-xs text-zinc-500 italic py-1">Nenhum comentário ainda. Comece a discussão!</p>
                       ) : (
-                        post.comments.map((comm) => (
-                          <div key={comm.id} className="bg-zinc-900 border border-zinc-800/80 rounded-xl p-3 text-xs space-y-1">
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-zinc-200">{comm.authorName}</span>
-                              <span className="text-[10px] text-zinc-500">{formatTimeAgo(comm.createdAt)}</span>
+                        post.comments.map((comm) => {
+                          const commVideos = extractVideoUrls(comm.content);
+                          return (
+                            <div key={comm.id} className="bg-zinc-900 border border-zinc-800/80 rounded-xl p-3 text-xs space-y-1.5">
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-zinc-200">{comm.authorName}</span>
+                                <span className="text-[10px] text-zinc-500">{formatTimeAgo(comm.createdAt)}</span>
+                              </div>
+                              <p className="text-zinc-300 leading-relaxed">{renderInlineStyles(comm.content)}</p>
+                              {commVideos.length > 0 && (
+                                <div className="pt-1 space-y-1.5">
+                                  {commVideos.map((vUrl, cIdx) => (
+                                    <VideoPreview key={`comm-v-${cIdx}`} url={vUrl} />
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                            <p className="text-zinc-300 leading-relaxed">{comm.content}</p>
-                          </div>
-                        ))
+                          );
+                        })
                       )}
                     </div>
 
