@@ -1,14 +1,19 @@
 import React, { useState } from 'react';
 import { useStore, AppNotification, NotificationType } from '@/store';
-import { Bell, BellDot, X, Check, Trash2, UserPlus, Brain, Calendar, Info } from 'lucide-react';
+import { Bell, BellDot, X, Check, Trash2, UserPlus, Brain, Calendar, Info, Gamepad2 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
+import { MARTHA_GAME_LINK, MARTHA_NOTIFICATION_ID } from './MarthaJourneyGame';
 
 import { db, auth } from '@/lib/firebase';
 import { doc, updateDoc, deleteDoc as deleteCloudDoc, writeBatch, collection, addDoc } from 'firebase/firestore';
 
-export function NotificationCenter() {
+interface NotificationCenterProps {
+  onOpenSpecialGame?: () => void;
+}
+
+export function NotificationCenter({ onOpenSpecialGame }: NotificationCenterProps) {
   const { notifications, markNotificationAsRead, deleteNotification, deleteAllNotifications, followingIds, followUser, userProfile } = useStore();
   const [isOpen, setIsOpen] = useState(false);
 
@@ -16,6 +21,7 @@ export function NotificationCenter() {
 
   const handleMarkAsRead = async (id: string) => {
     markNotificationAsRead(id);
+    if (id === MARTHA_NOTIFICATION_ID) return;
     try {
       await updateDoc(doc(db, 'notifications', id), { read: true });
     } catch (err) {
@@ -25,6 +31,7 @@ export function NotificationCenter() {
 
   const handleDelete = async (id: string) => {
     deleteNotification(id);
+    if (id === MARTHA_NOTIFICATION_ID) return;
     try {
       await deleteCloudDoc(doc(db, 'notifications', id));
     } catch (err) {
@@ -37,9 +44,11 @@ export function NotificationCenter() {
     if (idsToDelete.length === 0) return;
     
     deleteAllNotifications();
+    const cloudIds = idsToDelete.filter(id => id !== MARTHA_NOTIFICATION_ID);
+    if (cloudIds.length === 0) return;
     try {
       const batch = writeBatch(db);
-      idsToDelete.forEach(id => {
+      cloudIds.forEach(id => {
         batch.delete(doc(db, 'notifications', id));
       });
       await batch.commit();
@@ -138,29 +147,43 @@ export function NotificationCenter() {
             {/* Altura máxima adaptada: 70vh em mobile, 400px em desktop */}
             <div className="max-h-[70vh] sm:max-h-[400px] overflow-y-auto custom-scrollbar">
               {notifications.length > 0 ? (
-                notifications.map((notification) => (
+                notifications.map((notification) => {
+                  const isSpecialGame = notification.link === MARTHA_GAME_LINK;
+                  const handleOpenGame = () => {
+                    if (!notification.read) {
+                      handleMarkAsRead(notification.id);
+                    }
+                    setIsOpen(false);
+                    onOpenSpecialGame?.();
+                  };
+
+                  return (
                   <div 
                     key={notification.id}
+                    onClick={isSpecialGame ? handleOpenGame : undefined}
                     className={cn(
                       "p-4 border-b border-zinc-800/50 flex gap-3 group transition-colors",
-                      !notification.read ? "bg-emerald-500/[0.03]" : "hover:bg-zinc-800/30"
+                      isSpecialGame
+                        ? "bg-gradient-to-r from-emerald-500/10 via-amber-500/10 to-blue-500/10 hover:from-emerald-500/15 hover:to-blue-500/15 cursor-pointer"
+                        : !notification.read ? "bg-emerald-500/[0.03]" : "hover:bg-zinc-800/30"
                     )}
                   >
                     <div className={cn(
                       "shrink-0 w-8 h-8 rounded-lg flex items-center justify-center",
-                      notification.type === 'follow' && "bg-blue-500/10",
-                      notification.type === 'flashcard' && "bg-purple-500/10",
-                      notification.type === 'calendar' && "bg-emerald-500/10",
-                      notification.type === 'system' && "bg-amber-500/10",
+                      isSpecialGame && "bg-gradient-to-br from-emerald-500/20 to-amber-500/20 border border-amber-500/30",
+                      !isSpecialGame && notification.type === 'follow' && "bg-blue-500/10",
+                      !isSpecialGame && notification.type === 'flashcard' && "bg-purple-500/10",
+                      !isSpecialGame && notification.type === 'calendar' && "bg-emerald-500/10",
+                      !isSpecialGame && notification.type === 'system' && "bg-amber-500/10",
                     )}>
-                      {typeIcons[notification.type]}
+                      {isSpecialGame ? <Gamepad2 className="w-4 h-4 text-amber-400" /> : typeIcons[notification.type]}
                     </div>
                     
                     <div className="flex-1 min-w-0">
                       <div className="flex justify-between items-start gap-2">
                         <p className={cn(
                           "text-sm font-semibold truncate",
-                          !notification.read ? "text-zinc-100" : "text-zinc-400"
+                          isSpecialGame ? "text-amber-300" : !notification.read ? "text-zinc-100" : "text-zinc-400"
                         )}>
                           {notification.title}
                         </p>
@@ -168,12 +191,23 @@ export function NotificationCenter() {
                           {format(parseISO(notification.date), "dd MMM HH:mm", { locale: ptBR })}
                         </span>
                       </div>
-                      <p className="text-xs text-zinc-500 mt-0.5 leading-relaxed">
+                      <p className={cn(
+                        "text-xs mt-0.5 leading-relaxed",
+                        isSpecialGame ? "text-zinc-300" : "text-zinc-500"
+                      )}>
                         {notification.message}
                       </p>
                       
-                      <div className="flex items-center gap-3 mt-3">
-                        {!notification.read && (
+                      <div className="flex flex-wrap items-center gap-3 mt-3" onClick={(e) => e.stopPropagation()}>
+                        {isSpecialGame && (
+                          <button
+                            onClick={handleOpenGame}
+                            className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-blue-600 hover:from-emerald-400 hover:to-blue-500 text-white text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all cursor-pointer"
+                          >
+                            <Gamepad2 className="w-3.5 h-3.5" /> Abrir Mensagem
+                          </button>
+                        )}
+                        {!notification.read && !isSpecialGame && (
                           <button 
                             onClick={() => handleMarkAsRead(notification.id)}
                             className="text-[10px] font-bold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 transition-colors"
@@ -204,7 +238,8 @@ export function NotificationCenter() {
                       </div>
                     </div>
                   </div>
-                ))
+                  );
+                })
               ) : (
                 <div className="p-12 text-center">
                   <Bell className="w-12 h-12 text-zinc-800 mx-auto mb-3" />

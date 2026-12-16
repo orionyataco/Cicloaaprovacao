@@ -13,20 +13,97 @@ import { useStore } from './store';
 import { useFirebaseSync } from './hooks/useFirebaseSync';
 import { auth } from './lib/firebase';
 import { signOut } from 'firebase/auth';
-import { LayoutDashboard, ListTodo, BrainCircuit, Trophy, Menu, X, UserCircle, LogOut, Users, BookOpen, CheckCircle2, GraduationCap, RefreshCw, Library, MessageSquare } from 'lucide-react';
+import { LayoutDashboard, ListTodo, BrainCircuit, Trophy, Menu, X, UserCircle, LogOut, Users, BookOpen, CheckCircle2, GraduationCap, RefreshCw, Library, MessageSquare, Sparkles, Gamepad2 } from 'lucide-react';
 import { Rankings } from './components/Rankings';
 import { cn } from './lib/utils';
 import { NotificationCenter } from './components/NotificationCenter';
 import { Cursos } from './components/Cursos';
+import {
+  MarthaJourneyGame,
+  isMarthaUser,
+  MARTHA_NOTIFICATION_ID,
+  MARTHA_GAME_LINK,
+} from './components/MarthaJourneyGame';
 
 type View = 'cursos' | 'dashboard' | 'edital' | 'flashcards' | 'feed' | 'simulados' | 'account' | 'rankings';
 
 export default function App() {
   useFirebaseSync();
-  const { userProfile, isAuthenticated, login, logout, isDemoMode, isHydrated } = useStore();
+  const {
+    userProfile,
+    isAuthenticated,
+    login,
+    logout,
+    isDemoMode,
+    isHydrated,
+    notifications,
+    addNotification,
+    markNotificationAsRead,
+  } = useStore();
   const [currentView, setCurrentView] = useState<View>('cursos');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isSignup, setIsSignup] = useState(false);
+  const [isMarthaGameOpen, setIsMarthaGameOpen] = useState(false);
+  const [hasAutoOpenedMarthaInvite, setHasAutoOpenedMarthaInvite] = useState(false);
+  const [isMarthaToastDismissed, setIsMarthaToastDismissed] = useState(false);
+
+  const isPreviewMarthaParam = (() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('martha-surprise') === '1';
+  })();
+
+  const isMartha = isPreviewMarthaParam || isMarthaUser(userProfile, auth.currentUser);
+  const marthaNotification = notifications.find((n) => n.link === MARTHA_GAME_LINK);
+
+  const handleOpenMarthaGame = () => {
+    setIsMarthaToastDismissed(true);
+    setIsMarthaGameOpen(true);
+  };
+
+  const handleAcceptMarthaGame = () => {
+    if (marthaNotification && !marthaNotification.read) {
+      markNotificationAsRead(marthaNotification.id);
+    }
+    localStorage.setItem('martha_journey_accepted_v1', '1');
+  };
+
+  // Entrega a notificação e abre automaticamente o convite do joguinho quando Martha logar
+  useEffect(() => {
+    if (!isAuthenticated || !isHydrated || !isMartha) return;
+
+    const existingNotif = notifications.find(
+      (n) => n.id === MARTHA_NOTIFICATION_ID || n.link === MARTHA_GAME_LINK
+    );
+    const alreadyDelivered = localStorage.getItem('martha_journey_delivered_v1') === '1';
+
+    if (!existingNotif && (!alreadyDelivered || isPreviewMarthaParam)) {
+      addNotification({
+        id: MARTHA_NOTIFICATION_ID,
+        type: 'system',
+        title: '🌻 Uma surpresa especial para você, Martha!',
+        message: 'Preparamos um joguinho sobre a sua jornada até a aprovação. Clique para aceitar e jogar!',
+        link: MARTHA_GAME_LINK,
+      });
+      localStorage.setItem('martha_journey_delivered_v1', '1');
+    }
+
+    const alreadyAccepted = localStorage.getItem('martha_journey_accepted_v1') === '1';
+    if (!hasAutoOpenedMarthaInvite && (!alreadyAccepted || isPreviewMarthaParam)) {
+      const shouldPop = isPreviewMarthaParam || !existingNotif || !existingNotif.read;
+      if (shouldPop) {
+        setHasAutoOpenedMarthaInvite(true);
+        setIsMarthaGameOpen(true);
+      }
+    }
+  }, [
+    isAuthenticated,
+    isHydrated,
+    isMartha,
+    isPreviewMarthaParam,
+    notifications,
+    addNotification,
+    hasAutoOpenedMarthaInvite,
+  ]);
 
   const handleGoToSignup = () => {
     useStore.setState({ isAuthenticated: false });
@@ -276,7 +353,7 @@ export default function App() {
             </h2>
           </div>
           <div className="flex items-center gap-1 sm:gap-2.5 lg:gap-4 shrink-0 min-w-0">
-            <NotificationCenter />
+            <NotificationCenter onOpenSpecialGame={handleOpenMarthaGame} />
             <Timer />
           </div>
         </header>
@@ -294,7 +371,52 @@ export default function App() {
             {currentView === 'account' && <Account />}
           </div>
         </div>
+
+        {/* Cartão flutuante caso Martha feche o convite inicial sem aceitar ainda */}
+        {isMartha && marthaNotification && !marthaNotification.read && !isMarthaToastDismissed && !isMarthaGameOpen && (
+          <div className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-40 animate-in slide-in-from-bottom-5 fade-in duration-300">
+            <div className="bg-zinc-900/95 backdrop-blur-xl border border-amber-500/40 rounded-2xl p-4 shadow-2xl shadow-amber-500/15 relative overflow-hidden">
+              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-400" />
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500/20 to-rose-500/20 border border-amber-500/30 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-5 h-5 text-amber-400 animate-pulse" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="text-sm font-bold text-amber-300">
+                      Surpresa especial para Martha 🌻
+                    </h4>
+                    <button
+                      onClick={() => setIsMarthaToastDismissed(true)}
+                      className="p-1 text-zinc-500 hover:text-zinc-300 rounded-lg transition-colors"
+                      title="Dispensar aviso"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-xs text-zinc-300 mt-1 leading-relaxed">
+                    Seu joguinho especial sobre a jornada até a aprovação está esperando por você!
+                  </p>
+                  <button
+                    onClick={handleOpenMarthaGame}
+                    className="mt-3 w-full py-2 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-blue-600 hover:from-emerald-400 hover:to-blue-500 text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    <Gamepad2 className="w-4 h-4" />
+                    Abrir Surpresa
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
+
+      {/* Modal do Joguinho Interativo Especial para Martha */}
+      <MarthaJourneyGame
+        isOpen={isMarthaGameOpen}
+        onClose={() => setIsMarthaGameOpen(false)}
+        onAccept={handleAcceptMarthaGame}
+      />
     </div>
   );
 }
